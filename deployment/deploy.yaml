@@ -1,35 +1,95 @@
+# Deployment for Flask Todo API
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: api-deployment
+  namespace: default
   labels:
     app: api
+  annotations:
+    # Optional: Add deployment description
+    description: "Flask Todo API running with Gunicorn"
 spec:
   replicas: 3
   selector:
     matchLabels:
       app: api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   template:
     metadata:
       labels:
         app: api
+      annotations:
+        # Optional: Pod-level annotations
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "5000"
     spec:
       containers:
       - name: api
         image: api:1.1
+        # Change this to match your actual image build/tag
+        imagePullPolicy: IfNotPresent
         ports:
-        - containerPort: 5000
+        - name: http
+          containerPort: 5000
+          protocol: TCP
+        # Health probes for Kubernetes
+        livenessProbe:
+          httpGet:
+            path: /main
+            port: 5000
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /main
+            port: 5000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        # Resource limits
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "100m"
+          limits:
+            memory: "128Mi"
+            cpu: "250m"
+        # Optional: Environment variables for flexibility
+        env:
+          - name: FLASK_ENV
+            value: "production"
+          - name: GUNICORN_TIMEOUT
+            value: "30"
+        # Optional: Startup readiness command (for slow-starting apps)
+        lifecycle:
+          preStop:
+            exec:
+              command: ["/bin/sh", "-c", "sleep 10"]
+
 ---
+# Service for exposing the API
 apiVersion: v1
 kind: Service
 metadata:
   name: api-service
+  namespace: default
+  labels:
+    app: api
 spec:
   selector:
     app: api
-  type: NodePort
+  type: NodePort  # Change to LoadBalancer or ClusterIP + Ingress for production
   ports:
-    - protocol: TCP
+    - name: http
+      protocol: TCP
       port: 5000
       targetPort: 5000
       nodePort: 30007
